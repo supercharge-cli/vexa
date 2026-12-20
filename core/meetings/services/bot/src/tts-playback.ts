@@ -55,7 +55,9 @@ export function createTtsPlayback(log: (m: string) => void = () => { /* */ }): T
   const speak = async (text: string, voice = 'auto'): Promise<void> => {
     const base = process.env.TTS_SERVICE_URL?.trim();
     if (!base) { log('[tts] TTS_SERVICE_URL not set — speak is a no-op'); return; }
-    const postData = JSON.stringify({ model: 'tts-1', input: text, voice, response_format: 'pcm' });
+    const model = process.env.TTS_MODEL?.trim() || 'tts-1';
+    const chosen = voice && voice !== 'auto' ? voice : (process.env.TTS_VOICE?.trim() || 'auto');
+    const postData = JSON.stringify({ model, input: text, voice: chosen, response_format: 'pcm' });
     let url: URL;
     try { url = new URL(`${base.replace(/\/$/, '')}/v1/audio/speech`); }
     catch { log(`[tts] bad TTS_SERVICE_URL: ${base}`); return; }
@@ -64,7 +66,8 @@ export function createTtsPlayback(log: (m: string) => void = () => { /* */ }): T
       'Content-Length': String(Buffer.byteLength(postData)),
     };
     const token = process.env.TTS_API_TOKEN?.trim();
-    if (token) headers['X-API-Key'] = token;
+    if (token && process.env.TTS_AUTH === 'bearer') headers['Authorization'] = `Bearer ${token}`;
+    else if (token) headers['X-API-Key'] = token;
 
     await new Promise<void>((resolve) => {
       const req = (url.protocol === 'https:' ? https : http).request({

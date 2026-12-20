@@ -102,6 +102,25 @@ PASSCODE_ALIASES = (
 
 
 
+def _meeting_speech(value: object) -> Optional[dict]:
+    """The caller's speech API. Incomplete input means this meeting cannot speak."""
+    if not isinstance(value, dict):
+        return None
+    base = str(value.get("base_url") or "").strip().rstrip("/")
+    key = str(value.get("api_key") or "").strip()
+    model = str(value.get("model") or "").strip()
+    if not base.startswith("https://") or not key or not model:
+        return None
+    voice = str(value.get("voice") or "").strip()
+    return {
+        "base_url": base,
+        "api_key": key,
+        "model": model[:200],
+        "voice": voice[:64],
+        "auth": "bearer",
+    }
+
+
 def _resolve_recording_enabled(value: Optional[object]) -> bool:
     """Recording default for POST /bots: the HTTP skin over the shared ``resolve_spawn_flag`` —
     an explicit request value wins, else the ``RECORDING_ENABLED`` env (default ``true``), so a
@@ -682,6 +701,7 @@ def build_router(
                     speaker_name=speaker_name,
                     call_invocation=prepared_call.invocation if prepared_call else None,
                     call_data=prepared_call.data if prepared_call else None,
+                    speech=_meeting_speech(body.get("speech")),
                     bot_account=bot_account,
                     room_principal=room_principal,
                 )

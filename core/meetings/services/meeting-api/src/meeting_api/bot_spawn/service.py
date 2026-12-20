@@ -38,7 +38,7 @@ from ..service_authority import (
     ServiceAuthorityUnavailable,
 )
 from .auth_session import auth_session_config
-from .invocation import build_invocation, build_workload_spec, mint_meeting_token
+from .invocation import build_invocation, build_workload_spec, conforms_invocation, mint_meeting_token
 from .meeting_host import TEAMS_HOST_SUFFIXES, allowance_entries, check_meeting_url_async
 from . import transcription_language as tlang
 from .workload_redis import voice_note_stream
@@ -496,6 +496,8 @@ async def request_bot(
     # vexa_call.
     call_invocation: Optional[dict] = None,
     call_data: Optional[dict] = None,
+    # This meeting's speech API, from the caller's own voice connection. Absent: the bot cannot speak.
+    speech: Optional[dict] = None,
     # THE BOT ACCOUNT this bot joins as (bot_accounts, ADR-0049): the account the router resolved
     # for this person and platform, or None for today's bot (a guest, or the deployment-wide
     # BOT_AUTHENTICATED session). With one, the bot is authenticated, restores the account's profile
@@ -1032,10 +1034,22 @@ async def request_bot(
     await repo.create_session(meeting_id=meeting_id, session_uid=connection_id)
 
     # 6. Spawn over runtime.v1.
+    speech_env = None
+    if speech and speech.get("base_url") and speech.get("api_key"):
+        invocation["voiceAgentEnabled"] = True
+        conforms_invocation(invocation)
+        speech_env = {
+            "TTS_SERVICE_URL": str(speech["base_url"]).rstrip("/"),
+            "TTS_API_TOKEN": str(speech["api_key"]),
+            "TTS_MODEL": str(speech.get("model") or "tts-1"),
+            "TTS_AUTH": "bearer" if speech.get("auth", "bearer") == "bearer" else "x-api-key",
+            "TTS_VOICE": str(speech.get("voice") or "auto"),
+        }
     spec = build_workload_spec(
         workload_id=f"mtg-{meeting_id}-{connection_id[:8]}",
         invocation=invocation,
         callback_url=f"{meeting_api_url}/runtime/callback",
+        extra_env=speech_env,
         avoid_nodes=avoid_nodes,
     )
     try:
