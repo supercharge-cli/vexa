@@ -42,7 +42,7 @@ export type { S3Config, SessionProfileSpec, ProfileFile } from './session-store'
 export { getAuthenticatedBrowserArgs, getBrowserSessionArgs, CDP_DEBUG_ARGS } from './args';
 
 // The one true persistent-context launch (sandboxed where it can be, with a scrubbed environment)
-export { launchPersistentBrowser } from './browser';
+export { launchPersistentBrowser, attachExistingBrowser } from './browser';
 export { browserEnv, BROWSER_ENV_KEYS, NO_SANDBOX_ARGS, launchWithSandbox } from './sandbox';
 // Where an authenticated browser may navigate (the meeting's host and the platform's domains)
 export {

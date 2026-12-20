@@ -40,6 +40,22 @@ export interface LaunchPersistentOptions {
  * refuses an unprivileged user namespace — then the launch says why it runs without), and the
  * browser gets only the environment it needs (sandbox.ts browserEnv), never the bot's own.
  */
+/**
+ * Drive a Chrome that is already running, instead of launching one.
+ * `cdpUrl` is that browser's DevTools HTTP endpoint, for example
+ * `http://127.0.0.1:9222` on the Ryzo computer. A new tab is opened; the
+ * existing tabs and the browser process are left alone.
+ */
+export async function attachExistingBrowser(
+  cdpUrl: string,
+): Promise<{ context: BrowserContext; page: Page; sandboxed: boolean; attached: true }> {
+  const browser = await chromium.connectOverCDP(cdpUrl);
+  const existing = browser.contexts()[0];
+  const context = existing ?? await browser.newContext();
+  const page = await context.newPage();
+  return { context: context as BrowserContext, page: page as Page, sandboxed: true, attached: true };
+}
+
 export async function launchPersistentBrowser(
   opts: LaunchPersistentOptions,
 ): Promise<{ context: BrowserContext; page: Page; sandboxed: boolean }> {

@@ -25,6 +25,7 @@
  * as production does, so the bot's import surface stays within the gate.
  */
 import {
+  attachExistingBrowser,
   launchPersistentBrowser,
   syncBrowserDataFromS3,
   cleanStaleLocks,
@@ -586,11 +587,15 @@ const AUTH_PLATFORM: Partial<Record<Invocation['platform'], AuthPlatform>> = {
 };
 
 export async function launchBrowser(inv: Invocation): Promise<BrowserSession> {
+  // VEXA_EXISTING_CDP_URL attaches to a Chrome that is already running, such as the
+  // Ryzo computer's browser on 127.0.0.1:9222. No second browser is launched, and
+  // teardown closes only the meeting tab.
+  const existingCdp = process.env.VEXA_EXISTING_CDP_URL?.trim();
   // Every bot gets its OWN profile dir — concurrent bots sharing one dir die on Chromium's
   // SingletonLock (#478: joining → failed <1s, "Opening in existing browser session").
   // Authenticated: restore the stored session into this bot's dir before launch (index.ts:2313–2347),
   // with the deployment's read-only userdata key — the session profile only (SESSION_PROFILE).
-  const dataDir = makeEphemeralProfileDir();
+  const dataDir = existingCdp ? "" : makeEphemeralProfileDir();
   const s3Config = {
     userdataS3Path: inv.userdataS3Path,
     s3Endpoint: inv.s3Endpoint,
@@ -612,7 +617,7 @@ export async function launchBrowser(inv: Invocation): Promise<BrowserSession> {
   // `meeting_host_refused` reason (the composition root drives it to a clean terminal failed).
   const navigationPolicy = meetingNavigationPolicy(inv.platform, inv.meetingUrl ?? null, inv.meetingHostAllow);
   const pinArgs = await pinMeetingHostArgs(navigationPolicy);
-  if (inv.authenticated && (inv.sessionRestoreUrl || inv.userdataS3Path)) {
+  if (!existingCdp && inv.authenticated && (inv.sessionRestoreUrl || inv.userdataS3Path)) {
     // Fail-loud restore: an unreachable/misconfigured store, or a refused/off-contract answer from
     // meeting-api, surfaces as a typed SessionSyncError naming the session-restore step (the
     // composition root drives it to a clean terminal failed) — an authenticated bot never silently
@@ -633,7 +638,10 @@ export async function launchBrowser(inv: Invocation): Promise<BrowserSession> {
   // join args win on conflict (later wins in Chromium arg parsing).
   const baseArgs = [...getAuthenticatedBrowserArgs(), ...getJoinBrowserArgs()];
   const args = [...(authDomains ? withSiteIsolation(baseArgs) : baseArgs), ...pinArgs];
-  const { context, page } = await launchPersistentBrowser({ dataDir, args });
+  const attached = await (existingCdp
+    ? attachExistingBrowser(existingCdp)
+    : launchPersistentBrowser({ dataDir, args }));
+  const { context, page } = attached;
   const navigation = await guardMeetingNavigation(context, navigationPolicy);
 
   // ...and its navigations are held to those domains from before the first one.
@@ -704,6 +712,10 @@ export async function launchBrowser(inv: Invocation): Promise<BrowserSession> {
     page,
     navigation,
     async close() {
+      if ("attached" in attached) {
+        await page.close().catch(() => { /* leave the computer's Chrome running */ });
+        return;
+      }
       await context.close().catch(() => { /* best-effort */ });
       // Write-back on clean teardown (#725): Google rotates session cookies during use, so the
       // durable copy is refreshed from the LIVE profile dir after the context flushes — the next
