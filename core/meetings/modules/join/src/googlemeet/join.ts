@@ -3,6 +3,7 @@ import { log, randomDelay, callJoiningCallback } from "../_host";
 import { BotConfig } from "../_host";
 import {
   googleNameInputSelectors,
+  googleContinueAsGuestSelectors,
   googleJoinButtonSelectors,
   googleMicrophoneButtonSelectors,
   googleCameraButtonSelectors,
@@ -34,6 +35,31 @@ export class AuthSessionError extends AdmissionError {
  * non-English lobby. A probe error on one selector never breaks the guard —
  * the remaining selectors still get their chance.
  */
+/**
+ * Click "Continue as guest" when Meet shows that gate before the name field.
+ * Returns true when the button was clicked. Returns false when the name field
+ * is already on the page, or when neither control appears within timeoutMs.
+ * A name field wins, so an older lobby is left alone.
+ */
+export async function clickContinueAsGuest(
+  page: Page,
+  click: (handle: ElementHandle<Element>, label: string) => Promise<void>,
+  timeoutMs = 15000
+): Promise<boolean> {
+  const started = Date.now();
+  do {
+    if (await firstVisibleSelector(page, googleNameInputSelectors)) return false;
+    const guest = await firstVisibleSelector(page, googleContinueAsGuestSelectors);
+    if (guest) {
+      await click(guest.handle, "continue as guest");
+      log("Clicked Continue as guest.");
+      return true;
+    }
+    await page.waitForTimeout(SELECTOR_POLL_MS);
+  } while (Date.now() - started < timeoutMs);
+  return false;
+}
+
 export async function isGoogleSignedOutLobby(page: Page): Promise<boolean> {
   for (const sel of googleSignedOutLobbyProbeSelectors) {
     try {
@@ -460,7 +486,10 @@ export async function joinGoogleMeeting(
     await page.screenshot({ path: '/app/storage/screenshots/bot-checkpoint-0-after-join-now.png', fullPage: true });
     log("📸 Screenshot taken: After join click (authenticated)");
   } else {
-    // Anonymous flow: enter bot name and ask to join
+    // Anonymous flow. Meet may show "Continue as guest" before the name field.
+    await clickContinueAsGuest(page, clickHandle);
+
+    // Enter the bot name and ask to join.
     log("Attempting to find name input field...");
 
     const { handle: nameHandle, selector: nameFieldSelector } = await waitForAnySelector(

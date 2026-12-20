@@ -384,6 +384,14 @@ export const googleMicrophoneButtonSelectors: string[] = [
   'button[aria-label*="Turn on microphone"]'
 ];
 
+// Pre-lobby gate Meet shows before the name field: a "Continue as guest"
+// button, with "Sign in with Google" beside it. Exact text only, so the
+// sign-in button is never the match. The UI locale is pinned to English.
+export const googleContinueAsGuestSelectors: string[] = [
+  'button:has-text("Continue as guest")',
+  '//button[.//span[text()="Continue as guest"]]',
+];
+
 // Name input — locale-agnostic FIRST. `aria-label="Your name"` is English-only,
 // so the non-English lobby (Hungarian: "A neved") never matched and the bot
 // could not fill its name. The lobby has exactly one editable text input, so
